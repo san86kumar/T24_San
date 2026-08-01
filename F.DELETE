@@ -1,0 +1,172 @@
+*-----------------------------------------------------------------------------
+* <Rating>-71</Rating>
+*-----------------------------------------------------------------------------
+* Version 17 07/06/01  GLOBUS Release No. G14.2.00 01/04/04
+*   . shared memory file now resides in memory and/or disk
+    SUBROUTINE F.DELETE (FILEID,V$KEY)
+*
+* Subroutine to defer deletes to the end of transaction
+* Unless in batch mode in which case the delete is performed
+* immediatley
+*
+* FILEID  file name
+* KEY  record-id
+*
+*-----------------------------------------------------------
+*
+* 21/05/98 - GB9800532
+*            Set YIGNORE.ERROR to null (used by I_IO.ROUTINES when called
+*            from DBR)
+*
+* 01/09/03 - BG_100005040
+*            Add compnay insert for GROUP level accounting
+*
+* 10/12/03 - BG_10005803
+*            Check RUNNING.UNDER.BATCH to determine if we use
+*            a cached write
+*
+* 16/05/04 - BG_100006900
+*            Use cache even when running under batch
+*
+* 25/09/04 - BG_100007305
+*      Change I_IO.ROUTINES to call OPF rather than locate in T.OPF<1,1>
+*
+* 28/01/05 - CI_10026443
+*          - As COMPANY.SMS.GROUP is used in I_IO.ROUTINES, so included
+*          - the insert file.
+*
+* 28/03/05 - CI_10028638
+*            Changes to I_IO.ROUTINES to handle when CACHE.OFF set to true when
+*            running ONLINE.
+*
+* 17/05/07 - GLOBUS_EN_10003253   (SAR-2006-09-07-0001 & SAR-2006-09-07-0003)
+*            Changes for the AA front-end.  If in AA Bulk mode
+*            (whereby a group of applications are commited in
+*            one transaction) use a direct DELETE as we do not
+*            want any calls to TRANSACTION.ABORT to roll back
+*            the cache.
+*
+* 31/07/07 - GLOBUS_BG_100014773
+*            Always write the transaction to disk when inside a transaction, not
+*            only when in bulk mode.
+*
+* 10/08/07 - BG_100014883
+*            Revert back BG_100014473. Dont do WRITEs even in multiple request mode.
+*
+* 09/03/09 - BG_100022536
+*            Included I_TV.COMMON to call TV.GET.BEFORE.IMAGES only when TV is switched ON
+*
+* 21/08/09 - CI_10065462
+*            Include the insert I_IO.EQUATE.ADDITIONAL as the cache variable
+*            SAVE.FWC,SAVE.FWT,SAVE.FWF are used in I_IO.ROUTINES
+*
+* 14/10/09 - BG_100025502
+*            Tracing the NULL keys reads if SEAT is on
+*
+* 26/10/09 - BG_100025545
+*            Insert I_IO.EQUATE.ADDITIONAL is removed since it is added in the insert I_IO.EQUATE
+*
+* 26/10/09 - BG_100025612
+*            Don't delete the record immediately in batch for WRITE.CACHE
+*            enabled jobs .Load the cache variables so that they are deleted in BATCH.JOB.CONTROL.
+*
+*-----------------------------------------------------------
+    $INSERT I_COMMON
+    $INSERT I_EQUATE
+    $INSERT I_F.SPF
+    $INSERT I_IO.EQUATE
+    $INSERT I_F.DATES
+    $INSERT I_F.USER
+    $INSERT I_F.INTERCO.PARAMETER
+    $INSERT I_F.ACCOUNT
+    $INSERT I_F.COMPANY       ;* BG_100005040
+    $INSERT I_F.COMPANY.SMS.GROUP
+    $INSERT I_EB.TRANS.COMMON ;* GLOBUS_EN_10003253
+    $INSERT I_TV.COMMON       ;* Call TV.GET.BEFORE.IMAGES(inside I_IO.ROUTINES) only when TV is switched ON
+    $INSERT I_BATCH.FILES
+*----------------------------------------------------------
+
+    GOSUB INITIALISATION
+
+    GOSUB TRACE.NULL.KEY      ;* tracing the null key details
+*
+    GOSUB CHECK.FWT
+
+* Previously, the idea was to do DELETEs immediately (for Online) and do EB.TRANS-ABORT in the end(at OBM).
+* But this has serious implications where the actual TRANSACTION.ABORT does not clear
+* the DELETEs in jBASE cache. Hence reverting back to the old scheme of things!
+
+* If WRITE.CACHE is not enabled , delete the records immediately.Otherwise load
+* the cache variables so that they are deleted latter in BATCH.JOB.CONTROL.
+
+    IF RUNNING.UNDER.BATCH AND NOT(WRITE.CACHE) THEN        ;* Only for COB and WRITE.CACHE not set
+        GOSUB DELETE.IMMEDIATLEY
+    END
+
+    GOSUB LOAD.CACHE
+    RETURN
+*----------------------------------------------------------
+INITIALISATION:
+
+    ER = ''
+    YIGNORE.ERROR = ''
+    ID = V$KEY      ;* Copied - could be modified for account reads
+    FL = FILEID     ;*        "
+
+    RETURN
+*----------------------------------------------------------
+DELETE.IMMEDIATLEY:
+* If we are running as an agent or COB the updates will be made by
+* the txn management, anything else wil be done by JOURNAL.UPDATE
+* Agents and COB will have RUNNING.UNDER.BATCH set
+
+    F.FL = ''
+    CALL OPF(FL,F.FL)
+    DELETE F.FL, ID
+
+    RETURN
+*-------------------------------------------------------------------
+LOAD.CACHE:
+*
+    REC='DELETE'
+    F.OPERATION = 'W'
+    GOSUB LOAD.FWT
+
+    RETURN
+*-------------------------------------------------------------------
+TRACE.NULL.KEY:
+*
+    IF V$KEY = '' AND R.SPF.SYSTEM<SPF.OP.CONSOLE,1> MATCHES 'ON':@VM:'PERFORMANCE':@VM:'TEST' THEN ;* if V$KEY is NULL and SEAT is on then we need this info in NULL key log
+        DATE.TEMP =0
+
+        IF RUNNING.UNDER.BATCH THEN     ;* if running in a service
+            DATE.TEMP = C$BATCH.START.DATE        ;* use the date as C$BATCH.START.DATE
+        END
+
+        IF NOT(DATE.TEMP) THEN
+            DATE.TEMP = TODAY ;* else use today
+        END
+
+        RECORD.TEMP = APPLICATION:'_':FILEID:'_ ':ID.NEW:'_':SYSTEM(1029)<1,1,4>:',':SYSTEM(1029)<1,2,4>:',':SYSTEM(1029)<1,3,4>  ;* form the required details
+        NULL.KEYS = 'NULL.DELETE.KEY_':DATE.TEMP:'_':@USER.NO         ;* The ID of the lock file is NULL.DELETE.KEY_DATE.TIME_USER.NO
+
+        READ R.LOCKING FROM F.LOCKING,NULL.KEYS THEN        ;* if the log record is already available
+            R.LOCKING<-1> = FM:RECORD.TEMP        ;* append to the exsting log
+        END ELSE
+            R.LOCKING = RECORD.TEMP     ;* form the new record
+        END
+
+        WRITE R.LOCKING TO F.LOCKING,NULL.KEYS    ;* write it into F.LOCKING
+    END
+
+    RETURN
+*----------------------------------------------------------
+*
+    $INSERT I_IO.ROUTINES
+*
+*----------------------------------------------------------
+PROGRAM.END:
+*
+    RETURN
+*---------------------------------------------------------
+END

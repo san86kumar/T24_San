@@ -1,0 +1,99 @@
+* Version 9 09/11/00  GLOBUS Release No. 200512 09/12/05
+*-----------------------------------------------------------------------------
+* <Rating>-135</Rating>
+*-----------------------------------------------------------------------------
+      SUBROUTINE DISPLAY.MESSAGE(MESSAGE.TO.DISPLAY,BLINK)
+*=========================================================================
+* Routine to display a status message for the user.
+* BLINK = 1         - Standard non blinking
+*       = 2         - Standard blinking
+*       = 3         - Non standard - different position
+*       = 4         - Translated standard non blinking
+*       = 5         - Translated standard blinking
+*       = 6         - Translation non standard - different position
+*=========================================================================
+*
+* 02/05/95 GB9500549
+*          Amended to allow options of 4 - 6 which are the same as
+*          options 1 - 3 but will translate the message before displaying
+*          it.  Also include a case otherwise, displaying message as a
+*          standard (non blinking) message.
+*
+* 15/12/96 - GB9601734
+*            Use CRT and not PRINT to display items
+*
+* 14/04/97 - GB9700411
+*            Ensure that messages are translated in GUI, if required
+*            (blink is 4, 5 or 6)
+*
+* 23/07/96 - GB9700853
+*            for options 4 -6 remove the setting of the Common
+*            Variable MESSAGE as this causes problems in
+*            Other routines.
+*
+* 15/10/01 - CI_10000246
+*            Check if GTSACTIVE before displaying message
+*
+* 28/11/02 - CI_10005024
+*            Fix for displaying the message in Status bar in DT
+*            CSS Ref No : IN0202649
+*
+* 09/12/02 - CI_10005323
+*            The Next version is not being launched after autho.
+*            the tran. from version. This is due to C$PROMPT
+*            being sent after displaying the message.
+*            Ref. HD0204056.
+*
+*=========================================================================
+$INSERT I_COMMON
+$INSERT I_EQUATE
+$INSERT I_S.COMMON
+$INSERT I_SCREEN.VARIABLES
+$INSERT I_GTS.COMMON                        ;* CI_10000246
+*
+*=========================================================================
+*
+      MSG = MESSAGE.TO.DISPLAY           ; * Take a copy
+      BEGIN CASE
+         CASE GTSACTIVE                  ; * CI_10000246
+*          Do nothing                    ; * CI_10000246
+         CASE INDEX(TTYPE,"GUI",1)
+            IF BLINK MATCHES '4':VM:'5':VM:'6' THEN
+               CALL TXT(MSG)
+            END
+            OPERATION = C$DISPLAY.MESSAGE          ; * Show message
+            OPERATION<2> = C$EXIT        ; * Straight back
+            DETAILS = TRIMB(MSG)
+            DETAILS<2> = BLINK
+            CALL S.GUI.HOST(OPERATION,DETAILS)     ; * Display on GUI
+            * CI_10005024 - S
+            * CI_10005323 S/E - Lines Deleted.
+            * CI_10005024 - E
+         CASE BLINK = 1                  ; * Standard message - non blinking
+            CRT @(63,21):S.CLEAR.EOL:
+            CRT @(79,21):S.HALF.INTENSITY.OFF:@(63,21):S.HALF.INTENSITY.ON:FMT(MSG,"16L"):S.HALF.INTENSITY.OFF:
+         CASE BLINK = 2                  ; * Standard message (eg VALIDATED) & blinking
+            CRT @(63,21):S.CLEAR.EOL:
+            CRT @(79,21):S.BLINK.OFF:@(63-S.CURSOR.BACK,21):S.BLINK.ON:FMT(MSG,"16L"):S.BLINK.OFF:
+         CASE BLINK = 3                  ; * Non standard
+            CRT @(10,22):S.CLEAR.EOL:FMT(MSG[1,69],"69R"):
+         CASE BLINK = 4                  ; * Translated Standard message - non blinking
+            CALL TXT(MSG)
+            CRT @(63,21):S.CLEAR.EOL:
+            CRT @(79,21):S.HALF.INTENSITY.OFF:@(63,21):S.HALF.INTENSITY.ON:FMT(MSG,"16L"):S.HALF.INTENSITY.OFF:
+         CASE BLINK = 5                  ; * Translated standard message (eg VALIDATED) & blinking
+            CALL TXT(MSG)
+            CRT @(63,21):S.CLEAR.EOL:
+            CRT @(79,21):S.BLINK.OFF:@(63-S.CURSOR.BACK,21):S.BLINK.ON:FMT(MSG,"16L"):S.BLINK.OFF:
+         CASE BLINK = 6                  ; * Translated non standard
+            CALL TXT(MSG)
+            CRT @(10,22):S.CLEAR.EOL:FMT(MSG[1,69],"69R"):
+         CASE OTHERWISE                  ; * Standard message - non blinking
+            CRT @(63,21):S.CLEAR.EOL:
+            CRT @(79,21):S.HALF.INTENSITY.OFF:@(63,21):S.HALF.INTENSITY.ON:FMT(MSG,"16L"):S.HALF.INTENSITY.OFF:
+      END CASE
+*
+      RETURN
+*
+*=========================================================================
+   END

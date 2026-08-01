@@ -1,0 +1,75 @@
+* Version 3 23/03/01  GLOBUS Release No. 200508 30/06/05
+*-----------------------------------------------------------------------------
+* <Rating>94</Rating>
+*-----------------------------------------------------------------------------
+      SUBROUTINE CALCULATE.CHECKDIGIT(CALC.FIELDS,CHECK.DIGIT)
+*
+* Subroutine to calculate checkdigit
+*
+* IN
+* ==
+*
+* CALC.FIELDS        - Array containing fields on which checkdigit is to
+*                      be calculated.  Field markers are not included in
+*                      the calculation, but value markers are.
+*
+* OUT
+* ===
+*
+* CHECK.DIGIT        - Calculated checkdigit
+*
+*
+*=====================================================================
+*
+* 23/03/01 - GB0100821
+*            Return and integer as jBASE can return a decimal number
+*            from a MOD
+*
+* 16/10/03 - GLOBUS_BG_100005416
+*            CHECK.FIELD initialised to zero instead of NULL.
+*
+* 21/11/03 - CI_10015089
+*            The changes done under the CD - BG_100005416
+*            is modified as it resulted in calculating the check.digit
+*            wrongly.
+*
+*======================================================================
+$INSERT I_COMMON
+$INSERT I_EQUATE
+*
+*    CHECK.FIELD = 0 ;* BG_100005416 - S/E
+      CHECK.FIELD = ''                   ; * CI_10015089 S/E
+
+      MAX.FIELDS = DCOUNT(CALC.FIELDS,FM)
+*
+      FOR FIELD.NO = 1 TO MAX.FIELDS
+
+         CURRENT.FIELD = CALC.FIELDS<FIELD.NO>
+         MAX.CHARS = LEN(CURRENT.FIELD)
+*
+         FOR CHAR.COUNT = 1 TO MAX.CHARS
+            IF NUM(CURRENT.FIELD[CHAR.COUNT,1]) THEN
+               CHECK.FIELD := CURRENT.FIELD[CHAR.COUNT,1]
+            END ELSE
+               CHECK.FIELD := SEQX(CURRENT.FIELD[CHAR.COUNT,1])
+            END
+         NEXT CHAR.COUNT
+      NEXT FIELD.NO
+*
+      LOOP
+      WHILE LEN(CHECK.FIELD) > 10
+         NEW.CHECK = CHECK.FIELD[1,10] + CHECK.FIELD[11,10]
+         CHECK.FIELD = NEW.CHECK:CHECK.FIELD[21,999]
+      REPEAT
+*
+** CI_10015089 starts
+** If CHECK.FIELD is NULL then the below mentioned MOD function
+** throws error message. So CHECK.FIELD to zero, if CHECK.FIELD is NULL
+      IF CHECK.FIELD = '' THEN CHECK.FIELD = 0
+** CI_10015089 ends
+
+      CHECK.DIGIT = INT(MOD(CHECK.FIELD,97))       ; * Ensure its an integer
+*
+      RETURN
+*
+   END

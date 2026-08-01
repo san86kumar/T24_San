@@ -1,0 +1,89 @@
+* Version 10 07/06/01  GLOBUS Release No. G12.0.00 29/06/01
+*-----------------------------------------------------------------------------
+* <Rating>448</Rating>
+*-----------------------------------------------------------------------------
+    PROGRAM EX.INTEGRITY
+* Version 8 05/01/00  GLOBUS Release No. G10.2.01 25/02/00
+* EX.INTEGRITY
+*
+* Routine run automatically after 'EX' (using a voc paragraph)
+* Checks UPDATE.MODE in I_COMMON (should be preserved) and if this is
+* not set to 'INPUT' then a message is broadcast to the operators
+* console(s) and the routine hangs. (This ensures that the user notifies
+* the operator.
+*
+* 23/08/94 - GB9400968
+*            Logout rather than continually loop
+*
+* 23/02/95 - GB9500306
+*            Prevent user prompt if running in GUI mode. Not using
+*            terminal means that all communication is severed when using
+*            the GUI.
+*
+* 09/09/98 - GB9801127
+*            Check for C$LOGTO.ACCOUNT
+*23/08/00 - GB0002053
+*           jBASE changes.
+*           Change SUBROUTINE TO PROGRAM.
+*
+* 18/12/09 - BG_100026275
+*            T24 Session number used instead of port number
+*
+*------------------------------------------------------------------------
+*
+    $INSERT I_COMMON
+    $INSERT I_S.COMMON
+    $INSERT I_UPD.MODE.COMMON
+    $INSERT I_EQUATE
+    $INSERT I_F.SPF
+*
+*------------------------------------------------------------------------
+*
+    IF UPDATE.MODE <> 'UPDATE' THEN GOTO PROGRAM.END
+*
+*------------------------------------------------------------------------
+*
+    CRLF = CHARX(13):CHARX(10)
+    MSG = 'ABEND - FROM USER ':C$T24.SESSION.NO:' ': OCONV(TIME(),'MT')         ;*T24 Session number used instead of port number
+    MSG = MSG: '   SYSTEM RECOVERY MUST BE INITIATED IMMEDIATELY'
+*
+    OPEN '','F.SPF' TO F.SPF ELSE R.SPF = '' ; GOTO WARN
+*
+    READ R.SPF FROM F.SPF, 'SYSTEM' ELSE R.SFF = ''
+*
+*----------------------------------------------------------------------
+*
+WARN:
+*
+    I = 1
+    MSG1 = MSG
+    LOOP
+        TERM = R.SPF<SPF.OP.CONSOLE,I> UNTIL TERM = ''
+        DATA MSG1
+        EXECUTE 'MESSAGE ':TERM
+        I = I + 1
+    REPEAT
+*
+    V$PROMPT:
+    IF NOT(INDEX(TTYPE,"GUI",1)) THEN   ;* Makes no sense if not using terminal set up
+        PRINT MSG: ; INPUT XX
+        EXECUTE "LOGOUT"
+    END
+*
+*
+*---------------------------------------------------------------------
+*
+PROGRAM.END:
+*
+* GB9801127s
+    IF C$LOGTO.ACCOUNT THEN
+        LOGTO.CMD = 'LOGTO ':C$LOGTO.ACCOUNT
+        C$LOGTO.ACCOUNT = ''
+        EXECUTE LOGTO.CMD
+    END
+* GB9801127e
+*
+    STOP
+*
+*----------------------------------------------------------------------
+END

@@ -1,0 +1,57 @@
+* Version 11 02/06/00  GLOBUS Release No. 200509 29/07/05
+*-----------------------------------------------------------------------------
+* <Rating>91</Rating>
+*-----------------------------------------------------------------------------
+      SUBROUTINE APP.STATIC.TEXT( MAT TEMP.ARRAY, RECORD.KEY )
+**********************************************************************************
+*********Modification History**************
+* 17/09/04 - BG_100007206
+*            Cache Read PGM.FILE and STATIC.TEXT.
+**********************************************************************************
+$INSERT I_COMMON
+$INSERT I_EQUATE
+$INSERT I_PGM.TABLE
+$INSERT I_F.PGM.FILE
+$INSERT I_F.USER
+      DIM TEMP.ARRAY(1) ; MAT TEMP.ARRAY = ''
+* size of this array is not relevent, as it assumes the calling
+* array size.
+*
+      PGM.REC = '' ; ER =''
+      CALL CACHE.READ('F.PGM.FILE',RECORD.KEY,PGM.REC,ER)
+*
+* temp.array will be passed back with the appropriate text.
+*
+      IF PGM.REC<EB.PGM.TYPE> MATCHES "H":VM:"U":VM:"L":VM:"T":VM:"W" THEN
+         S.TEXT = ''
+         IF R.USER<EB.USE.LANGUAGE> NE 1 THEN
+            S.TEXT = RECORD.KEY
+            CALL STATIC.FIELD.TEXT(S.TEXT)
+         END
+         NUM.ENG.VALUES = DCOUNT(S.TEXT,VM)
+         LANG.FIELD = S.TEXT<1>          ; * Already translated
+      END ELSE
+         S.TEXT = '' ; ER = ''
+         CALL CACHE.READ('F.STATIC.TEXT',RECORD.KEY,S.TEXT,ER)
+         NUM.ENG.VALUES = COUNT(S.TEXT<1>,@VM) + (S.TEXT<1> NE '')     ; * Number of english items
+         LANG.FIELD = S.TEXT< LNGG >
+      END
+*
+      CO = 1
+      LOOP
+         REMOVE CUR.TEXT FROM LANG.FIELD SETTING NOT.PROCESSED
+         TEMP.ARRAY( CO ) = CUR.TEXT
+         IF TEMP.ARRAY( CO ) ='' THEN TEMP.ARRAY( CO ) = S.TEXT<1,CO>
+* if no translation provided return English default message
+      UNTIL NOT.PROCESSED = 0
+         CO = CO +1
+      REPEAT
+*
+      IF CO LT NUM.ENG.VALUES THEN       ; * Not all translated
+         FOR ENG.IDX = CO+1 TO NUM.ENG.VALUES
+            TEMP.ARRAY(ENG.IDX) = S.TEXT<1,ENG.IDX>          ; * Default to english
+         NEXT ENG.IDX
+      END
+*
+      RETURN
+   END

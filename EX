@@ -1,0 +1,66 @@
+* Version 40 20/07/00  GLOBUS Release No. 200508 30/06/05
+*-----------------------------------------------------------------------------
+* <Rating>182</Rating>
+*-----------------------------------------------------------------------------
+      PROGRAM EX
+*=========================================================================
+* Main entry point to GLOBUS. Calls OVERLAY.EX to initialise some common
+* variables etc then determines if we are running a gui or a text based
+* system and call S.APPLICATION.CONTROL or T.EX respectively.
+*
+* 30/09/96 - GB9601366
+*            Open and READ SPF here rather than in OVERLAY.EX
+*
+*=========================================================================
+$INSERT I_COMMON
+$INSERT I_EQUATE
+*
+* 06/05/04 - BG_100006610
+*            Core Routines Performance changes
+*
+*=========================================================================
+*            MAIN PROCEDURE
+*=========================================================================
+*
+      RELEASE                            ; * Global release of locks
+*
+      IF @SENTENCE[" ",2,1] THEN         ; * Running as a phantom
+         PHNO = @USERNO                  ; * Signal running as a phantom
+      END ELSE
+         PHNO = ""
+      END
+*
+      SAVE.SENTENCE = @SENTENCE          ; * OVERLAY.EX will update this
+*
+      OPEN "F.SPF" TO F.SPF ELSE
+         TEXT = "CANNOT OPEN F.SPF"
+         GOTO FATAL.ERROR.PARA
+      END
+*
+      READ R.SPF.SYSTEM FROM F.SPF,"SYSTEM" ELSE
+         TEXT = "CANNOT READ SYSTEM RECORD FROM F.SPF"
+         GOTO FATAL.ERROR.PARA
+      END
+*
+      CALL OVERLAY.EX                    ; * Open common files etc
+*
+      IF INDEX(TTYPE,"GUI",1) THEN       ; * Gui or Text
+         CALL S.APPLICATION.CONTROL      ; * GUI
+      END ELSE
+         CALL T.EX(SAVE.SENTENCE)        ; * Text based
+      END
+*
+      RETURN
+*=========================================================================
+*
+FATAL.ERROR.PARA:
+*================
+** GUI will time out in this circumstance, the error will appear in the
+** log
+*
+      TEXT = "FATAL ERROR: PGM EX ":TEXT
+      PRINT ; PRINT ; PRINT ; PRINT TEXT
+      STOP
+      RETURN
+*
+   END

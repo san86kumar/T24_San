@@ -1,0 +1,339 @@
+* Version 6 02/06/00  GLOBUS Release No. 200508 29/07/05
+*-----------------------------------------------------------------------------
+* <Rating>2648</Rating>
+*-----------------------------------------------------------------------------
+      SUBROUTINE CHECK.RELEASE.CONTROL
+*
+* CHECK.RELEASE.CONTROL - Checks that the accounts entered on F.RELEASE.
+* CONTROL exist and sets up select lists to be used by the release cpl.
+*
+* 13/07/2005 - BG_10009084
+*             Remove insert I_DE.EUCLID.PASS. It is obsolete now
+$INSERT I_COMMON
+$INSERT I_EQUATE
+$INSERT I_F.RELEASE.CONTROL
+*
+      DIM R.RELEASE.CONTROL(EB.REL.DIM)
+      PROMPT ''
+      USER.NO = @USERNO
+*
+* Initially, write RELEASE CONTROL record to &SAVEDLISTS& in local
+* account, with an error code
+*
+      OPEN '','&SAVEDLISTS&' TO SAVEDLISTS ELSE
+         IF DISPLAY.ERRORS THEN PRINT 'CANNOT OPEN &SAVEDLISTS&'
+         RETURN
+      END
+*
+      RELEASE.CONTROL = ',,,,,ERROR'
+      WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+*
+* Open files
+*
+      OPEN '','VOC' TO VOC ELSE
+         IF DISPLAY.ERRORS THEN PRINT 'CANNOT OPEN VOC'
+         RETURN
+      END
+*
+      OPEN '','F.RELEASE.CONTROL' TO F.RELEASE.CONTROL ELSE
+         IF DISPLAY.ERRORS THEN PRINT 'CANNOT OPEN F.RELEASE.CONTROL'
+         RETURN
+      END
+*
+* Read RELEASE record from F.RELEASE.CONTROL
+*
+      MATREAD R.RELEASE.CONTROL FROM F.RELEASE.CONTROL,'RELEASE' ELSE
+         MAT R.RELEASE.CONTROL = ''
+         IF DISPLAY.ERRORS THEN PRINT 'CANNOT READ "RELEASE" FROM F.RELEASE.CONTROL'
+         RETURN
+      END
+*
+* Determine whether release is to live or test accounts
+*
+      V$SENTENCE = TRIM(@SENTENCE)
+      TEST.LIVE = FIELD(V$SENTENCE,' ',2)
+      V$DISPLAY = FIELD(V$SENTENCE,' ',3)
+      IF V$DISPLAY AND TEST.LIVE THEN DISPLAY.ERRORS = ''
+         ELSE DISPLAY.ERRORS = 'Y'
+      IF V$DISPLAY <> 'NO' THEN V$DISPLAY = 'Y'
+*
+      IF V$DISPLAY = 'Y' THEN
+         CRT @(-1):
+         CRT SPACE(18):'DETERMINE ACCOUNTS TO BE RELEASED TO'
+         CRT SPACE(18):'===================================='
+      END
+*
+      O.K = 0
+      IF TEST.LIVE = 'TEST' THEN O.K = 1
+      IF TEST.LIVE = 'LIVE' THEN O.K = 1
+      LOOP
+      UNTIL O.K
+         CRT
+         CRT 'Enter release to "TEST" or "LIVE" accounts  : ' :
+         INPUT TEST.LIVE
+         IF TEST.LIVE = '' THEN RETURN
+         IF TEST.LIVE = 'TEST' THEN O.K = 1
+         IF TEST.LIVE = 'LIVE' THEN O.K = 1
+      REPEAT
+*
+* Create select lists as used by the release
+*
+      RELEASE.ALL.ACCOUNTS = ''
+      RELEASE.DATA.ACCOUNTS = ''
+      RELEASE.LOCAL.ACCOUNTS = ''
+      RELEASE.TEST.ACCOUNTS = ''
+      RELEASE.INSERTS = ''
+*
+* Release data accounts is in the format account name "," company
+* mnemonic, so two further lists are maintained, DUMMY.DATA.ACCOUNTS
+* and DUMMY.MNEMONICS, to make checking easier
+*
+      DUMMY.DATA.ACCOUNTS = ''
+      DUMMY.MNEMONICS = ''
+*
+* Release to LIVE accounts
+*
+      IF TEST.LIVE = 'LIVE' THEN
+*
+         MAX.ACCOUNTS = COUNT(R.RELEASE.CONTROL(EB.REL.LIVE.ACCS),@VM) + (R.RELEASE.CONTROL(EB.REL.LIVE.ACCS) <> '')
+         IF MAX.ACCOUNTS = 0 THEN
+            IF DISPLAY.ERRORS THEN PRINT 'NO ACCOUNTS TO UPDATE'
+            RELEASE.CONTROL = ',,,,,NO ACCOUNTS TO UPDATE'
+            WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+            RETURN
+         END
+         FOR ACC.NO = 1 TO MAX.ACCOUNTS
+            RELEASE.ALL.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.LIVE.ACCS)<1,ACC.NO>
+            RELEASE.DATA.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.LIVE.ACCS)<1,ACC.NO>:',':R.RELEASE.CONTROL(EB.REL.LIVE.MNEMONIC)<1,ACC.NO>
+            DUMMY.DATA.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.LIVE.ACCS)<1,ACC.NO>
+            DUMMY.MNEMONICS<-1> = R.RELEASE.CONTROL(EB.REL.LIVE.MNEMONIC)<1,ACC.NO>
+            IF R.RELEASE.CONTROL(EB.REL.LIVE.RUN)<1,ACC.NO> THEN
+               RELEASE.ALL.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.LIVE.RUN)<1,ACC.NO>
+            END
+            IF R.RELEASE.CONTROL(EB.REL.LIVE.LOCAL)<1,ACC.NO> = 'Y' THEN
+               RELEASE.LOCAL.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.LIVE.ACCS)<1,ACC.NO>
+            END
+         NEXT ACC.NO
+*
+* If release is to update test accounts, create select list,
+* RELEASE.TEST.ACCOUNTS containing all test accounts
+*
+         RELEASE.TEST.ACCOUNTS = ''
+         IF R.RELEASE.CONTROL(EB.REL.UPDATE.TEST) = 'Y' THEN
+            MAX.TEST.ACCOUNTS = COUNT(R.RELEASE.CONTROL(EB.REL.TEST.ACCS),@VM) + (R.RELEASE.CONTROL(EB.REL.TEST.ACCS) <> '')
+            FOR TEST.ACC.NO = 1 TO MAX.TEST.ACCOUNTS
+               RELEASE.TEST.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.ACCS)<1,TEST.ACC.NO>
+               IF R.RELEASE.CONTROL(EB.REL.TEST.RUN)<1,TEST.ACC.NO> THEN
+                  RELEASE.TEST.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.RUN)<1,TEST.ACC.NO>
+               END
+            NEXT TEST.ACC.NO
+         END
+         RELEASE.INSERTS = R.RELEASE.CONTROL(EB.REL.LIVE.INSERTS)
+         CONVERT @VM TO @FM IN RELEASE.INSERTS
+      END
+*
+* If release is to test accounts or release is to live and test accounts,
+* add the test accounts to the select lists
+*
+      IF TEST.LIVE = 'TEST' OR R.RELEASE.CONTROL(EB.REL.RELEASE.TEST) = 'Y' THEN
+*
+         MAX.ACCOUNTS = COUNT(R.RELEASE.CONTROL(EB.REL.TEST.ACCS),@VM) + (R.RELEASE.CONTROL(EB.REL.TEST.ACCS) <> '')
+         IF MAX.ACCOUNTS = 0 THEN
+            IF TEST.LIVE = 'TEST' THEN
+               IF DISPLAY.ERRORS THEN PRINT 'NO ACCOUNTS TO UPDATE'
+               RELEASE.CONTROL = ',,,,,NO ACCOUNTS TO UPDATE'
+               WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+               RETURN
+            END
+         END
+         FOR ACC.NO = 1 TO MAX.ACCOUNTS
+            RELEASE.ALL.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.ACCS)<1,ACC.NO>
+            RELEASE.DATA.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.ACCS)<1,ACC.NO>:',':R.RELEASE.CONTROL(EB.REL.TEST.MNEMONIC)<1,ACC.NO>
+            DUMMY.DATA.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.ACCS)<1,ACC.NO>
+            DUMMY.MNEMONICS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.MNEMONIC)<1,ACC.NO>
+            IF R.RELEASE.CONTROL(EB.REL.TEST.RUN)<1,ACC.NO> THEN
+               RELEASE.ALL.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.RUN)<1,ACC.NO>
+            END
+            IF R.RELEASE.CONTROL(EB.REL.TEST.LOCAL)<1,ACC.NO> = 'Y' THEN
+               RELEASE.LOCAL.ACCOUNTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.ACCS)<1,ACC.NO>
+            END
+         NEXT ACC.NO
+         RELEASE.TEST.ACCOUNTS = ''
+         RELEASE.INSERTS<-1> = R.RELEASE.CONTROL(EB.REL.TEST.INSERTS)
+         CONVERT @VM TO @FM IN RELEASE.INSERTS
+      END
+*
+* Open &SAVEDLISTS& in the master account
+*
+      MASTER.ACC = RELEASE.ALL.ACCOUNTS<1>
+      R.VOC = ''
+      R.VOC<1> = 'F'
+      R.VOC<2> = MASTER.ACC:'>&SAVEDLISTS&'
+      R.VOC<3> = MASTER.ACC:'>D_&SAVEDLISTS&'
+      WRITE R.VOC TO VOC,'MASTER.SAVEDLISTS'
+*
+      OPEN '','MASTER.SAVEDLISTS' TO MASTER.SAVEDLISTS ELSE
+         IF DISPLAY.ERRORS THEN PRINT 'CANNOT OPEN &SAVEDLISTS& IN ':MASTER.ACC
+         RELEASE.CONTROL = ',,,,,CANNOT OPEN &SAVEDLISTS& IN ':MASTER.ACC
+         WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+         RETURN
+      END
+*
+* Write out select lists
+*
+      WRITE RELEASE.ALL.ACCOUNTS TO MASTER.SAVEDLISTS,'RELEASE.ALL.ACCOUNTS000'
+      WRITE RELEASE.DATA.ACCOUNTS TO MASTER.SAVEDLISTS,'RELEASE.DATA.ACCOUNTS000'
+      WRITE RELEASE.LOCAL.ACCOUNTS TO MASTER.SAVEDLISTS,'RELEASE.LOCAL.ACCOUNTS000'
+      WRITE RELEASE.TEST.ACCOUNTS TO MASTER.SAVEDLISTS,'RELEASE.TEST.ACCOUNTS000'
+      WRITE RELEASE.INSERTS TO MASTER.SAVEDLISTS,'RELEASE.INSERTS000'
+*
+* Write out select list RELEASE.CONTROL, in local savedlists in the
+* following format
+*
+*    master live ufd , master test ufd , release ufd , EBS sign on name ,
+*    EBS password , error code
+*
+* This select list is used by the release to set up the release
+* parameters (decoding password)
+*
+      RELEASE.CONTROL = R.RELEASE.CONTROL(EB.REL.MASTER)
+      RELEASE.CONTROL := ',':R.RELEASE.CONTROL(EB.REL.TEST.MASTER)
+      RELEASE.CONTROL := ',':R.RELEASE.CONTROL(EB.REL.RELEASE.ACC)
+      RELEASE.CONTROL := ',':R.RELEASE.CONTROL(EB.REL.SIGN.ON.NAME)
+      COMI = R.RELEASE.CONTROL(EB.REL.PASSWORD)
+      GOSUB PASSWORD.CODE.REVERSE
+      RELEASE.CONTROL := ',':COMI:','
+      WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+*
+* Display to user accounts to be updated, but not if display is to be
+* suppressed (i.e. program is only being run to setup release parameters)
+*
+      IF V$DISPLAY = 'Y' THEN
+         MAX.ACCOUNTS = COUNT(RELEASE.ALL.ACCOUNTS,@FM) + (RELEASE.ALL.ACCOUNTS <> '')
+         LINE.NO = 0
+         LINES = ''
+         FOR ACC.NO = 1 TO MAX.ACCOUNTS
+            CURRENT.ACCOUNT = RELEASE.ALL.ACCOUNTS<ACC.NO>
+            LOCATE CURRENT.ACCOUNT IN DUMMY.DATA.ACCOUNTS<1> SETTING V$DATA ELSE V$DATA = 0
+            LOCATE CURRENT.ACCOUNT IN RELEASE.LOCAL.ACCOUNTS<1> SETTING LOCAL ELSE LOCAL = 0
+            IF V$DATA THEN
+               LINE.NO += 1
+               LINES<LINE.NO,1> = CURRENT.ACCOUNT
+               LINES<LINE.NO,2> = DUMMY.MNEMONICS<V$DATA>
+            END ELSE
+               LINES<LINE.NO,3> = CURRENT.ACCOUNT
+            END
+            IF LOCAL THEN LINES<LINE.NO,4> = 'Y'
+         NEXT ACC.NO
+*
+         CRT
+         CRT 'Release account = ':R.RELEASE.CONTROL(EB.REL.RELEASE.ACC)
+         CRT
+         CRT @(10):'Data accounts':@(26):'Mnemonic':@(37):'Run accounts':@(52):'Local files'
+         CRT @(10):'=============':@(26):'========':@(37):'============':@(52):'==========='
+         FOR CURRENT.LINE = 1 TO LINE.NO
+            IF CURRENT.LINE = 1 THEN CRT @(0):'MASTER:':
+            IF CURRENT.LINE = 2 THEN CRT @(0):'------':
+            CRT @(10):LINES<CURRENT.LINE,1>:@(28):LINES<CURRENT.LINE,2>:@(39):LINES<CURRENT.LINE,3>:@(57):LINES<CURRENT.LINE,4>
+         NEXT CURRENT.LINE
+*
+         IF RELEASE.TEST.ACCOUNTS THEN
+            CRT
+            CRT @(10):'Updating program pointers in following test accounts'
+            CRT @(10):'===================================================='
+            MAX.ACCOUNTS = COUNT(RELEASE.TEST.ACCOUNTS,@FM) + (RELEASE.TEST.ACCOUNTS <> '')
+            FOR ACC.NO = 1 TO MAX.ACCOUNTS
+               IF ACC.NO = 1 THEN CRT @(0):'MASTER:':
+               IF ACC.NO = 2 THEN CRT @(0):'------':
+               CRT @(10):RELEASE.TEST.ACCOUNTS<ACC.NO>
+            NEXT ACC.NO
+         END
+*
+         IF RELEASE.INSERTS THEN
+            CRT
+            CRT @(10):'Releasing inserts to following BPs'
+            CRT @(10):'=================================='
+            MAX.ACCOUNTS = COUNT(RELEASE.INSERTS,@FM) + (RELEASE.INSERTS <> '')
+            FOR ACC.NO = 1 TO MAX.ACCOUNTS
+               CRT @(10):RELEASE.INSERTS<ACC.NO>
+            NEXT ACC.NO
+         END
+*
+* Set terminal type in all local accounts
+*
+         MAX.ACCOUNTS = COUNT(RELEASE.LOCAL.ACCOUNTS,@FM) + (RELEASE.LOCAL.ACCOUNTS <> '')
+         FOR ACC.NO = 1 TO MAX.ACCOUNTS
+*
+* Open VOC in each local account to see where TERMINAL.USER file resides
+*
+            CURRENT.ACC = RELEASE.LOCAL.ACCOUNTS<ACC.NO>
+            R.VOC = ''
+            R.VOC<1> = 'F'
+            R.VOC<2> = CURRENT.ACC:'>VOC'
+            R.VOC<3> = CURRENT.ACC:'>D_VOC'
+            WRITE R.VOC TO VOC,'TEMP.VOC'
+*
+            OPEN '','TEMP.VOC' TO TEMP.VOC ELSE
+               IF DISPLAY.ERRORS THEN PRINT 'CANNOT OPEN VOC IN ':CURRENT.ACC
+               RELEASE.CONTROL = ',,,,,CANNOT OPEN VOC IN ':CURRENT.ACC
+               WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+               RETURN
+            END
+*
+            READ R.VOC FROM TEMP.VOC,'F.TERMINAL.USER' ELSE
+               IF DISPLAY.ERRORS THEN PRINT 'CANNOT READ F.TERMINAL.USER IN ':CURRENT.ACC
+               RELEASE.CONTROL = ',,,,,CANNOT READ F.TERMINAL.USER IN ':CURRENT.ACC
+               WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+               RETURN
+            END
+*
+* Open terminal user file in appropriate account
+*
+            POS = INDEX(R.VOC<2>,'>',1)
+            IF POS = 0 THEN R.VOC<2> = CURRENT.ACC:'>':R.VOC<2>
+            WRITE R.VOC TO VOC,'TEMP.TERMINAL.USER'
+*
+            OPEN '','TEMP.TERMINAL.USER' TO TEMP.TERMINAL.USER ELSE
+               IF DISPLAY.ERRORS THEN PRINT 'CANNOT OPEN F.TERMINAL.USER IN ':CURRENT.ACC
+               RELEASE.CONTROL = ',,,,,CANNOT OPEN F.TERMINAL.USER IN ':CURRENT.ACC
+               WRITE RELEASE.CONTROL TO SAVEDLISTS,'RELEASE.CONTROL'
+               RETURN
+            END
+*
+* Write out terminal type to terminal user file for current user number
+*
+            READ R.TERMINAL.USER FROM TEMP.TERMINAL.USER,USER.NO ELSE R.TERMINAL.USER = ''
+            R.TERMINAL.USER<1> = R.RELEASE.CONTROL(EB.REL.TERMINAL.TYPE)
+            WRITE R.TERMINAL.USER TO TEMP.TERMINAL.USER,USER.NO
+         NEXT ACC.NO
+*
+      END
+*
+* Password encryption/deciphering
+*
+PASSWORD.CODE:
+      Y1 = 5294637                       ; * ENCRYPT CODE
+      Y2 = LEN(COMI)
+      Y3 = ""
+      FOR Y4 = 1 TO Y2
+         Y3 := CHARX(SEQX(COMI[Y4,1])+Y1[1,1])
+         Y1 = Y1[2,8]:Y1[1,1]
+      NEXT Y4
+      COMI = Y3
+      RETURN
+*---------------------
+*
+* Reverse the process
+PASSWORD.CODE.REVERSE:
+      Y1 = 5294637                       ; * ENCRYPT CODE
+      Y2 = LEN(COMI)
+      Y3 = ""
+      FOR Y4 = 1 TO Y2
+         Y3 := CHARX(SEQX(COMI[Y4,1])-Y1[1,1])
+         Y1 = Y1[2,8]:Y1[1,1]
+      NEXT Y4
+      COMI = Y3
+      RETURN
+*---------------------
+*
+   END
